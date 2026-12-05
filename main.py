@@ -80,9 +80,22 @@ def main() -> int:
             engine.rootContext().setContextProperty('locationBridge', locations)
             locations.saved.connect(scans.refreshLocations)
             app.aboutToQuit.connect(locations.shutdown)
+            from wifi_bridge import WifiBridge
+            wifi = WifiBridge(app, enabled=app.platformName() != 'offscreen')
+            engine.rootContext().setContextProperty('wifiBridge', wifi)
+            app.aboutToQuit.connect(wifi.shutdown)
+            from terminal_bridge import TerminalBridge
+            terminal = TerminalBridge(app, enabled=app.platformName() != 'offscreen')
+            engine.rootContext().setContextProperty('terminalBridge', terminal)
+            app.aboutToQuit.connect(terminal.shutdown)
+            from led_bridge import LedBridge
+            light = LedBridge(app, enabled=app.platformName() != "offscreen")
+            engine.rootContext().setContextProperty("ledBridge", light)
+            app.aboutToQuit.connect(light.shutdown)
             from power_bridge import PowerBridge
-            power = PowerBridge(bridge, [discovery, scans, presets, locations], app,
-                                platform=app.platformName())
+            power = PowerBridge(bridge, [discovery, scans, presets, locations, wifi], app,
+                                platform=app.platformName(), light=light)
+            light.setPowerBridge(power)
             engine.rootContext().setContextProperty('powerBridge', power)
             app.aboutToQuit.connect(power.shutdown)
     engine.setInitialProperties({'windowed': args.windowed, 'backendName': app.platformName(),

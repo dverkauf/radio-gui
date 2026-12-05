@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+sudo systemctl disable --now la-calma-radio.service la-calma-display-mode.service
+sudo rm -f /etc/systemd/system/lightdm.service.d/40-la-calma-display.conf
+sudo rm -f /run/la-calma-touchscreen.json
+sudo systemctl daemon-reload
+sudo systemctl start lightdm.service

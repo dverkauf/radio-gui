@@ -11,8 +11,9 @@ COMMAND = ['/usr/bin/sudo', '-n', '/usr/bin/python3', '-I', str(HELPER)]
 class PowerBridge(QObject):
     changed = Signal()
 
-    def __init__(self, playback, workers, parent=None, *, platform='offscreen', command=None):
+    def __init__(self, playback, workers, parent=None, *, platform='offscreen', command=None, light=None):
         super().__init__(parent)
+        self._light = light
         self._playback = playback
         self._workers = workers
         self._command = list(command or COMMAND)
@@ -79,6 +80,8 @@ class PowerBridge(QObject):
         self._state = 'stopping'
         self._message = 'Stopping playback and releasing the receiver…'
         self._stop_by = time.monotonic() + 20
+        if self._light is not None:
+            self._light.off()
         self._playback.stop()  # Also cancels any queued station switch.
         self.changed.emit()
         self._poll.start()
@@ -88,13 +91,15 @@ class PowerBridge(QObject):
         if self._state != 'stopping':
             self._poll.stop()
             return
-        if self._playback.state in ('idle', 'stopped', 'completed'):
+        light_ready = self._light is None or self._light.quiescent
+        light_failed = self._light is not None and self._light.state == 'failed' and not light_ready
+        if self._playback.state in ('idle', 'stopped', 'completed') and light_ready:
             self._poll.stop()
             self._run(self._action)
-        elif self._playback.state == 'failed' or time.monotonic() >= self._stop_by:
+        elif light_failed or self._playback.state == 'failed' or time.monotonic() >= self._stop_by:
             self._poll.stop()
             self._state = 'awake'
-            self._message = 'Playback cleanup was not confirmed. Restart the GUI before trying again.'
+            self._message = 'Playback or LED cleanup was not confirmed. Restart the GUI before trying again.'
             self.changed.emit()
 
     def _run(self, action):

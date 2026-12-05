@@ -91,3 +91,6 @@ blocking, clean stop_gui from standby, and wake_display recovery. Test actual
 shutdown separately when ready for SSH and VNC to disconnect; then power it back
 on with the Pi button. Full system shutdown affects all Pi sessions, not only the
 radio GUI. The helper uses normal systemd poweroff, without --force or --no-sync.
+
+The logo dialog also offers **Settings**, opening the WLAN / Wi-Fi pane. See
+[WIFI-SETTINGS.md](WIFI-SETTINGS.md). Power actions wait until any Wi-Fi job finishes.

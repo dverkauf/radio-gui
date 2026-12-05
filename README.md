@@ -110,3 +110,10 @@ source. See [preset management](PRESET-MANAGEMENT.md#preset-ordering).
 
 Tap the logo for **Standby**, **Shut down Pi**, or **Cancel**. See
 [power controls](POWER-CONTROLS.md) for the one-time helper setup and touch wake.
+
+The logo menu also opens [Settings → WLAN / Wi-Fi](WIFI-SETTINGS.md), with network
+scanning, touch-keyboard password entry, saved-profile reuse and connection status.
+
+## Appliance boot and remote desktop
+
+See [APPLIANCE-DESKTOP.md](APPLIANCE-DESKTOP.md) for touchscreen-only boot, an independent 1680×1050 VNC desktop, SSH recovery, and the logo-menu terminal.

@@ -21,7 +21,9 @@ $lastState = null;
 $lastVolume = null;
 $lastTimelineAt = 0.0;
 $seekRequest = 0;
-$lastContact = microtime(true);
+require_once __DIR__ . '/GuiHeartbeat.php';
+$heartbeat = new GuiHeartbeat();
+$heartbeatDetails = null;
 $exit = 0;
 $emit = static function (array $message) use (&$output): void {
     $line = json_encode($message, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
@@ -84,6 +86,7 @@ try {
     stream_set_blocking(STDIN, false);
     stream_set_blocking(STDOUT, false);
     while (!$quit) {
+        $loopStarted = hrtime(true) / 1_000_000_000;
         $read = [STDIN];
         $write = $output === '' ? [] : [STDOUT];
         $except = [];
@@ -112,7 +115,7 @@ try {
             if (!is_array($request) || !is_string($request['command'] ?? null)) {
                 throw new RuntimeException('Invalid GUI request.');
             }
-            $lastContact = microtime(true);
+            $heartbeat->contact();
             try {
                 switch ($request['command']) {
                     case 'ping': break;
@@ -196,7 +199,10 @@ try {
             }
         }
         if ($quit) { break; }
-        if (microtime(true) - $lastContact > 15) {
+        if ($heartbeat->expired()) {
+            $heartbeatDetails = $heartbeat->diagnostics() + [
+                'loop_seconds' => round(hrtime(true) / 1_000_000_000 - $loopStarted, 3)];
+            fwrite(STDERR, 'RADIO_HEARTBEAT ' . json_encode($heartbeatDetails, JSON_THROW_ON_ERROR) . "\n");
             throw new RuntimeException('GUI heartbeat expired.');
         }
         if ($session !== null) {
@@ -217,13 +223,13 @@ try {
                     $lastState = $state->value;
                     $emit(['type' => 'state', 'state' => $lastState, 'volume_control' => $volumeControl]);
                 }
-                if ($session !== null && microtime(true) - $lastTimelineAt >= 0.25) {
+                if ($session !== null && (hrtime(true) / 1_000_000_000) - $lastTimelineAt >= 0.25) {
                     $caps = $session->capabilities();
                     $emit(['type' => 'timeline', 'can_pause' => $caps->canPause, 'can_seek' => $caps->canSeek,
                         'position' => $caps->reportsPosition ? $session->positionSeconds() : null,
                         'duration' => $caps->reportsDuration ? $session->durationSeconds() : null,
                         'seek_request' => $seekRequest]);
-                    $lastTimelineAt = microtime(true);
+                    $lastTimelineAt = (hrtime(true) / 1_000_000_000);
                 }
                 if ($confirmedVolume !== null && $lastVolume !== $confirmedVolume) {
                     $lastVolume = $confirmedVolume;
@@ -242,7 +248,7 @@ try {
     $exit = 1;
     // Write errors to stderr too, including when the protocol peer has disappeared.
     fwrite(STDERR, $error->getMessage() . "\n");
-    try { $emit(['type' => 'error', 'message' => $error->getMessage()]); } catch (Throwable) {}
+    try { $emit(['type' => 'error', 'message' => $error->getMessage(), 'heartbeat' => $heartbeatDetails]); } catch (Throwable) {}
 } finally {
     try { $session?->close(); } catch (Throwable $error) {
         $exit = 1;
@@ -251,8 +257,8 @@ try {
     }
     // Bound final protocol flushing when the peer is no longer reading.
     stream_set_blocking(STDOUT, false);
-    $deadline = microtime(true) + 0.25;
-    while ($output !== '' && microtime(true) < $deadline) {
+    $deadline = (hrtime(true) / 1_000_000_000) + 0.25;
+    while ($output !== '' && (hrtime(true) / 1_000_000_000) < $deadline) {
         $read = []; $write = [STDOUT]; $except = [];
         if (@stream_select($read, $write, $except, 0, 20000) > 0) {
             $written = @fwrite(STDOUT, $output);

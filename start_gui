@@ -1,4 +1,7 @@
 #!/bin/sh
 set -eu
+if [ -f /etc/systemd/system/la-calma-radio.service ] && [ -f /run/la-calma-touchscreen.json ]; then
+    exec sudo systemctl start la-calma-radio.service
+fi
 GUI_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 exec /usr/bin/python3 "$GUI_ROOT/gui_control.py" start "$@"

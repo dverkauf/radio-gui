@@ -164,7 +164,10 @@ ApplicationWindow {
         Discovery { id: discovery; anchors.fill: parent; z: 20 }
         Scan { id: scans; anchors.fill: parent; z: 21 }
         ManagePresets { id: management; anchors.fill: parent; z: 22 }
-        PowerMenu { id:powerMenu; z:100 }
+        Settings { id:settings; z:95; onLedRequested:ledSettings.open() }
+        LedSettings { id:ledSettings; z:97 }
+        TerminalPane { id:terminalPane; z:96 }
+        PowerMenu { id:powerMenu; onTerminalRequested:{powerMenu.opened=false;terminalPane.open()} z:100; onSettingsRequested:{powerMenu.opened=false;settings.open()} }
         StandbyScreen { z:110 }
     }
 }

@@ -1,6 +1,9 @@
 """Qt adapter for one owned PHP process; no radio implementation lives here."""
 from pathlib import Path
 import json
+import math
+import sys
+import time
 
 from PySide6.QtCore import QObject, Property, Signal, Slot, QProcess, QTimer
 
@@ -58,7 +61,8 @@ class PlaybackBridge(QObject):
         self._process.errorOccurred.connect(self._process_error)
         self._timer = QTimer(self)
         self._timer.setInterval(2000)
-        self._timer.timeout.connect(lambda: self._send({'command': 'ping'}))
+        self._last_heartbeat_at = time.monotonic()
+        self._timer.timeout.connect(self._heartbeat)
         command = process_command or ['php', str(Path(__file__).with_name('backend') / 'radio.php'), str(directory)]
         self._process.start(command[0], command[1:])
         self._timer.start()
@@ -165,6 +169,27 @@ class PlaybackBridge(QObject):
     volume = Property(float, lambda self: self._volume, notify=changed)
     requestedVolume = Property(float, lambda self: self._requested_volume, notify=volumeTargetChanged)
     volumeControl = Property(bool, lambda self: self._volume_control, notify=changed)
+
+    def _heartbeat(self):
+        now = time.monotonic()
+        gap = now - self._last_heartbeat_at
+        self._last_heartbeat_at = now
+        if gap > 5:
+            print(f'RADIO_HEARTBEAT gui_gap_seconds={gap:.3f} '
+                  f'queued_bytes={self._process.bytesToWrite()}', file=sys.stderr, flush=True)
+        self._send({'command': 'ping'})
+
+    @staticmethod
+    def _log_heartbeat(details):
+        # Only bounded numeric diagnostics, never station URLs or request contents.
+        keys = ('age_seconds', 'wall_delta_seconds', 'received_commands', 'pid', 'loop_seconds')
+        if not isinstance(details, dict):
+            return
+        if any(type(details.get(k)) not in (int, float)
+               or not math.isfinite(details[k]) or abs(details[k]) > 1e15 for k in keys):
+            return
+        print('RADIO_HEARTBEAT backend_timeout=' + json.dumps({k: details[k] for k in keys}),
+              file=sys.stderr, flush=True)
 
     def _send(self, message):
         if self._process.state() != QProcess.Running:
@@ -313,6 +338,8 @@ class PlaybackBridge(QObject):
                         self._pending_id = None
                         self._selected_id = ''
                     if kind == 'error':
+                        if self._error == 'GUI heartbeat expired.':
+                            self._log_heartbeat(message.get('heartbeat'))
                         self._pending_id = None
                         self._selected_id = ''
                         self._state = 'failed'

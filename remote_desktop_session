@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+unset WAYLAND_DISPLAY SESSION_MANAGER
+export XDG_SESSION_TYPE=x11
+export XDG_CURRENT_DESKTOP=Openbox
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+# Dedicated browser profile avoids forwarding windows to the physical desktop.
+chromium --ozone-platform=x11 --user-data-dir="$HOME/.local/share/radio-gui/remote-browser" --no-first-run &
+exec openbox
