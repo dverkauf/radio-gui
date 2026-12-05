@@ -1,0 +1,11 @@
+[Unit]
+Description=Select physical radio display mode
+After=systemd-udev-trigger.service
+Before=lightdm.service la-calma-radio.service
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/udevadm settle --timeout=10
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/la-calma-display-mode.py
+RemainAfterExit=yes
+[Install]
+WantedBy=graphical.target

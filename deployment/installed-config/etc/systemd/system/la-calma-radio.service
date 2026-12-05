@@ -1,0 +1,22 @@
+[Unit]
+Description=La Calma direct touchscreen GUI
+Wants=la-calma-display-mode.service
+Requires=user@1000.service
+After=la-calma-display-mode.service user@1000.service
+ConditionPathExists=/run/la-calma-touchscreen.json
+StartLimitIntervalSec=120
+StartLimitBurst=3
+[Service]
+Type=simple
+User=dverkauf
+WorkingDirectory=/home/dverkauf/projects/radio-gui
+Environment=HOME=/home/dverkauf
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+ExecStart=/usr/bin/python3 /home/dverkauf/projects/radio-gui/native_gui.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=40
+KillMode=mixed
+[Install]
+WantedBy=graphical.target

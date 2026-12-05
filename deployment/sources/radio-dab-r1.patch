@@ -1,0 +1,610 @@
+diff --git a/example-3/main.cpp b/example-3/main.cpp
+index 395201a..0585ca2 100644
+--- a/example-3/main.cpp
++++ b/example-3/main.cpp
+@@ -24,6 +24,7 @@
+  *	for the DAB-library
+  */
+ #include	<unistd.h>
++#include "radio-metadata.h"
+ #include	<signal.h>
+ #include	<getopt.h>
+ #include        <cstdio>
+@@ -117,9 +118,8 @@ void	syncsignal_Handler (bool b, void *userData) {
+ //	ensemble
+ static
+ void	name_of_ensemble (const std::string &name, int Id, void *userData) {
+-	fprintf (stderr, "ensemble %s is (%X) recognized\n",
+-	                          name. c_str (), (uint32_t)Id);
+-	ensembleRecognized. store (true);
++ensembleRecognized.store(true);
++try { radio_metadata::json("{\"ensemble\":"+radio_metadata::quote(name)+",\"ensemble_id\":"+std::to_string(Id)+"}"); } catch (...) {}
+ }
+ //
+ //      The function is called from the MOT handler, with
+@@ -129,18 +129,7 @@ void	name_of_ensemble (const std::string &name, int Id, void *userData) {
+ static
+ void    motdata_Handler (uint8_t * data, int size,
+                          const char *name, int d, void *ctx) {
+-        (void)data; (void)size; (void)name; (void)d; (void)ctx;
+-        std::string slideName;
+-        slideName = dirInfo+"DABslide.jpg";
+-        FILE * temp = fopen (slideName. c_str (), "w+b");
+-           if (temp) {
+-              fwrite (data, 1, size, temp);
+-              fclose (temp);
+-           }
+-           else {
+-              fprintf (stderr, "error writing to file %s\n", slideName. c_str());
+-           }
+-        fprintf (stderr, "slide %s\n", name);
++(void)name;(void)d;(void)ctx; radio_metadata::image(data,size);
+ }
+ 
+ static
+@@ -150,31 +139,18 @@ void	serviceName (const std::string &s, int SId, uint16_t subChId,
+ }
+ 
+ static
+-void	programdata_Handler (audiodata *d, void *ctx) {
+-	(void)ctx;
+-	fprintf (stderr, "\tstartaddress\t= %d\n", d -> startAddr);
+-	fprintf (stderr, "\tlength\t\t= %d\n",     d -> length);
+-	fprintf (stderr, "\tsubChId\t\t= %d\n",    d -> subchId);
+-	fprintf (stderr, "\tprotection\t= %d\n",   d -> protLevel);
+-	fprintf (stderr, "\tbitrate\t\t= %d\n",    d -> bitRate);
+-}
++void	programdata_Handler (audiodata *d, void *ctx) { try { 
++(void)ctx; if(!d || !d->defined) return;
++radio_metadata::json("{\"station_name\":"+radio_metadata::quote(d->serviceName)+",\"service_id\":"+std::to_string(d->SId)+",\"programme_type_code\":"+std::to_string(d->programType)+",\"language_code\":"+std::to_string(d->language)+"}");
++ } catch (...) {} }
+ 
+ //
+ //	The function is called from within the library with
+ //	a string, the so-called dynamic label
+ static
+-void	dataOut_Handler (const char *label, void *ctx) {
+-	(void)ctx;
+-        std::string strLabel = std::string(label);
+-        std::string strLabelfile = dirInfo+"DABlabel.txt";
+-        std::ofstream out(strLabelfile);
+-        out << strLabel;
+-        if (!out) {
+-           fprintf (stderr, "error writing to file %s\n", strLabelfile. c_str());
+-        }
+-        out.close();
+-	fprintf (stderr, "%s\r", label);
+-}
++void	dataOut_Handler (const char *label, void *ctx) { try { 
++(void)ctx; radio_metadata::label(label);
++ } catch (...) {} }
+ //
+ //	Note: the function is called from the tdcHandler with a
+ //	frame, either frame 0 or frame 1.
+@@ -244,10 +220,9 @@ void	pcmHandler (int16_t *buffer, int size, int rate,
+ }
+ 
+ static
+-void	systemData (bool flag, int16_t snr, int32_t freqOff, void *ctx) {
+-//	fprintf (stderr, "synced = %s, snr = %d, offset = %d\n",
+-//	                    flag? "on":"off", snr, freqOff);
+-}
++void	systemData (bool flag, int16_t snr, int32_t freqOff, void *ctx) { try { 
++(void)flag;(void)snr;(void)freqOff;(void)ctx; radio_metadata::json("{\"heartbeat\":true}");
++ } catch (...) {} }
+ 
+ static
+ void	fibQuality	(int16_t q, void *ctx) {
+@@ -581,11 +556,11 @@ deviceHandler	*theDevice;
+ 	interface. serviceName		= serviceName;
+ 	interface. fib_quality_Handler	= fibQuality;
+ 	interface. audioOut_Handler	= pcmHandler;
+-	interface. dataOut_Handler	= wantInfo == true ? dataOut_Handler : nullptr;
++	interface. dataOut_Handler	= radio_metadata::enabled() ? dataOut_Handler : nullptr;
+ 	interface. bytesOut_Handler	= bytesOut_Handler;
+ 	interface. programdata_Handler	= programdata_Handler;
+ 	interface. program_quality_Handler		= mscQuality;
+-	interface. motdata_Handler	= wantInfo == true ? motdata_Handler : nullptr;
++	interface. motdata_Handler	= radio_metadata::enabled() ? motdata_Handler : nullptr;
+ 	interface. tii_data_Handler	= tii_data_Handler;
+ 	interface. timeHandler		= timeHandler;
+ 
+diff --git a/library/includes/backend/data/mot/mot-object.h b/library/includes/backend/data/mot/mot-object.h
+index 37ab9d7..a95752b 100644
+--- a/library/includes/backend/data/mot/mot-object.h
++++ b/library/includes/backend/data/mot/mot-object.h
+@@ -44,7 +44,11 @@ public:
+ 	                        bool	lastFlag);
+ 	uint16_t	get_transportId (void);
+ 	int		get_headerSize	(void);
++public:
++    bool in_progress() const { return valid && !delivered; }
+ private:
++    bool valid, delivered;
++    uint32_t receivedBytes;
+ 	motdata_t	motdataHandler;
+ 	bool		dirElement;
+ 	uint16_t	transportId;
+diff --git a/library/includes/backend/data/pad-handler.h b/library/includes/backend/data/pad-handler.h
+index b70f975..a142c76 100644
+--- a/library/includes/backend/data/pad-handler.h
++++ b/library/includes/backend/data/pad-handler.h
+@@ -35,6 +35,9 @@ public:
+ 		padHandler	(API_struct *, void *);
+ 		~padHandler	(void);
+ 	void	processPAD	(uint8_t *, int16_t, uint8_t, uint8_t);
++#ifdef RADIO_METADATA_TEST
++    void radio_test_segment(std::vector<uint8_t> data) { dataGroupLength=data.size(); build_MSC_segment(data); }
++#endif
+ private:
+ 	dataOut_t	dataOut;
+ 	motdata_t	motdata_Handler;
+diff --git a/library/includes/dab-constants.h b/library/includes/dab-constants.h
+index 8de3e89..2a604d6 100644
+--- a/library/includes/dab-constants.h
++++ b/library/includes/dab-constants.h
+@@ -347,7 +347,7 @@ uint16_t	crc;
+ uint16_t	genpoly		= 0x1021;
+ 
+ 	for (i = 0; i < len; i ++) {
+-	   int16_t data = msg [i] << 8;
++	   uint16_t data = uint16_t(msg [i]) << 8;
+ 	   for (j = 8; j > 0; j--) {
+ 	      if ((data ^ accumulator) & 0x8000)
+ 	         accumulator = ((accumulator << 1) ^ genpoly) & 0xFFFF;
+diff --git a/library/src/backend/data/mot/mot-object.cpp b/library/src/backend/data/mot/mot-object.cpp
+index 4b76c37..e4865ec 100644
+--- a/library/src/backend/data/mot/mot-object.cpp
++++ b/library/src/backend/data/mot/mot-object.cpp
+@@ -1,191 +1,72 @@
+-#
+-/*
+- *    Copyright (C) 2015 .. 2017
+- *    Jan van Katwijk (J.vanKatwijk@gmail.com)
+- *    Lazy Chair Computing
+- *
+- *    This file is part of the dab library
+- *
+- *    dab library is free software; you can redistribute it and/or modify
+- *    it under the terms of the GNU General Public License as published by
+- *    the Free Software Foundation; either version 2 of the License, or
+- *    (at your option) any later version.
+- *
+- *    dab library is distributed in the hope that it will be useful,
+- *    but WITHOUT ANY WARRANTY; without even the implied warranty of
+- *    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+- *    GNU General Public License for more details.
+- *
+- *    You should have received a copy of the GNU General Public License
+- *    along with dab library; if not, write to the Free Software
+- *    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+- *
+- *	MOT handling is a crime, here we have a single class responsible
+- *	for handling a single MOT message with a given transportId
+- */
+-#include	"mot-object.h"
+-
+-	   motObject::motObject (motdata_t	motdataHandler,
+-	                         bool		dirElement,
+-	                         uint16_t	transportId,
+-	                         uint8_t	*segment,
+-	                         int32_t	segmentSize,
+-	                         bool		lastFlag,
+-	                         void		*ctx) {
+-int32_t pointer = 7;
+-
+-	this	-> motdataHandler	= motdataHandler;
+-	this	-> dirElement		= dirElement;
+-	this	-> transportId		= transportId;
+-	this	-> numofSegments	= -1;
+-	this	-> segmentSize		= -1;
+-	this	-> ctx			= ctx;
+-	headerSize     =
+-             ((segment [3] & 0x0F) << 9) |
+-	               (segment [4] << 1) | ((segment [5] >> 7) & 0x01);
+-	bodySize       =
+-              (segment [0] << 20) | (segment [1] << 12) |
+-                            (segment [2] << 4 ) | ((segment [3] & 0xF0) >> 4);
+-	contentType     = ((segment [5] >> 1) & 0x3F);
+-	contentsubType	= ((segment [5] & 0x01) << 8) | segment [6];
+-
+-//	we are actually only interested in the name, if any
+-        while ((int)pointer < (int)headerSize) {
+-           uint8_t PLI	= (segment [pointer] & 0300) >> 6;
+-           uint8_t paramId = (segment [pointer] & 077);
+-           uint16_t     length;
+-           switch (PLI) {
+-              case 00:
+-                 pointer += 1;
+-                 break;
+-
+-              case 01:
+-                 pointer += 2;
+-                 break;
+-
+-	      case 02:
+-                 pointer += 5;
+-                 break;
+-
+-              case 03:
+-                 if ((segment [pointer + 1] & 0200) != 0) {
+-                    length = (segment [pointer + 1] & 0177) << 8 |
+-                              segment [pointer + 2];
+-                    pointer += 3;
+-                 }
+-                 else {
+-                    length = segment [pointer + 1] & 0177;
+-                    pointer += 2;
+-                 }
+-
+-	         if (paramId == 12) {
+-                    int16_t i;
+-                    for (i = 0; i < length - 1; i ++)
+-                       name. push_back (segment [pointer + i + 1]);
+-                 }
+-                 pointer += length;
+-           }
+-	}
+-}
+-
+-	motObject::~motObject	(void) {
+-}
+-
+-uint16_t	motObject::get_transportId (void) {
+-	return transportId;
+-}
+-
+-//      type 4 is a segment.
+-//	The pad/dir software will only call this whenever it has
+-//	established that the current slide has th right transportId
+-//
+-//	Note that segments do not need to come in in the right order
+-void	motObject::addBodySegment (uint8_t	*bodySegment,
+-	                           int16_t	segmentNumber,
+-	                           int32_t	segmentSize,
+-	                           bool		lastFlag) {
+-int32_t i;
+-
+-	if ((segmentNumber < 0) || (segmentNumber >= 8192))
+-	   return;
+-
+-        if (motMap. find (segmentNumber) != motMap. end ())
+-           return;
+-
+-
+-//      Note that the last segment may have a different size
+-        if (!lastFlag && (this -> segmentSize == -1))
+-           this -> segmentSize = segmentSize;
+-
+-	std::vector<uint8_t> segment;
+-	segment. resize (segmentSize);
+-	for (i = 0; i < segmentSize; i ++)
+-	   segment [i] = bodySegment [i];
+-        motMap. insert (std::make_pair (segmentNumber, segment));
+-//
+-        if (lastFlag)
+-           numofSegments = segmentNumber + 1;
+-
+-	if (numofSegments == -1)
+-	   return;
+-//
+-//      once we know how many segments there are/should be,
+-//      we check for completeness
+-        for (i = 0; i < numofSegments; i ++) {
+-           if (motMap. find (i) == motMap. end ())
+-              return;
++// SPDX-License-Identifier: GPL-2.0-or-later
++// Bounded replacement for the pinned GPL-2.0-or-later MOT implementation.
++// Original interface/copyright: J. van Katwijk, 2015-2017 (see pinned source).
++#include "mot-object.h"
++#include <algorithm>
++
++motObject::motObject(motdata_t callback, bool directory, uint16_t id,
++                    uint8_t* header, int32_t size, bool, void* context) {
++    motdataHandler=callback; dirElement=directory; transportId=id; ctx=context;
++    numofSegments=-1; segmentSize=-1; headerSize=0; bodySize=0;
++    contentType=-1; contentsubType=0; receivedBytes=0; valid=false; delivered=false;
++    if (!header || size < 7 || size > 8192) return;
++    headerSize=((header[3]&15)<<9)|(header[4]<<1)|(header[5]>>7);
++    bodySize=(uint32_t(header[0])<<20)|(uint32_t(header[1])<<12)|(header[2]<<4)|(header[3]>>4);
++    if (headerSize < 7 || headerSize > uint32_t(size) || !bodySize || bodySize > 524288) return;
++    contentType=(header[5]>>1)&63; contentsubType=((header[5]&1)<<8)|header[6];
++    // Validate every extension length before stepping over it. Names aren't paths.
++    size_t position=7;
++    while(position<headerSize) {
++        const int pli=header[position]>>6;
++        size_t length=0, prefix=1;
++        if(pli==1) length=1;
++        else if(pli==2) length=4;
++        else if(pli==3) {
++            if(position+1>=headerSize) return;
++            prefix=2; length=header[position+1]&127;
++            if(header[position+1]&128) {
++                if(position+2>=headerSize) return;
++                prefix=3; length=(length<<8)|header[position+2];
++            }
+         }
+-
+-//      The motObject is (seems to be) complete
+-        handleComplete ();
++        if(position+prefix+length>headerSize) return;
++        position+=prefix+length;
++    }
++    valid=true;
+ }
+-
+-
+-void	motObject::handleComplete (void) {
+-std::vector<uint8_t> result;
+-
+-        for (const auto &it : motMap)
+-	   result. insert (result. end (),
+-	                   (it. second). begin (),
+-	                   (it. second). end ());
+-
+-	if (contentType == 7) {		// epg data
+-	   return;
+-	}
+-//
+-//	Only send the picture to show when it is a slide and not
+-//	an element of a directory
+-	if (contentType != 2) {
+-	   return;
+-	}
+-
+-	std::string realName;
+-
+-//	MOT slide, to show
+-	if (motdataHandler != nullptr) {
+-	   if (name == "")
+-	      realName = "noname";
+-           else
+-	      realName = name;
+-//#ifdef _MSC_VER
+-//	   TCHAR tempPath[MAX_PATH];
+-//	   GetTempPath(MAX_PATH, tempPath);
+-//	   std::string tempPathString (tempPath);
+-//	   realName = tempPathString + "\\" + realName;
+-//#else
+-//	   realName = "/tmp/" + realName;
+-//#endif
+-//	   FILE * temp = fopen (realName. c_str (), "w+b");
+-//	   if (temp) {
+-//	      fwrite (result.data (), 1, result. size (), temp);
+-//	      fclose (temp);
+-//	   }
+-	   motdataHandler (result. data (), result. size (),
+-	                     realName. c_str (), contentsubType, ctx);
+-	}
++motObject::~motObject() {}
++uint16_t motObject::get_transportId() { return transportId; }
++int motObject::get_headerSize() { return headerSize; }
++void motObject::addBodySegment(uint8_t* bytes,int16_t index,int32_t count,bool last) {
++    if(!valid || delivered) return;
++    if(!bytes || index<0 || index>=8192 || count<=0 || count>8191 || uint32_t(count)>bodySize) {
++        valid=false; motMap.clear(); return;
++    }
++    if(numofSegments!=-1 && index>=numofSegments) {valid=false;motMap.clear();return;}
++    auto prior=motMap.find(index);
++    if(prior!=motMap.end()) {
++        if(prior->second.size()!=size_t(count) || !std::equal(prior->second.begin(),prior->second.end(),bytes)) {
++            valid=false;motMap.clear();
++        }
++        return;
++    }
++    if(receivedBytes+count>bodySize) {valid=false;motMap.clear();return;}
++    if(last) {
++        if(numofSegments!=-1 && numofSegments!=index+1) {valid=false;motMap.clear();return;}
++        numofSegments=index+1;
++        if(!motMap.empty() && motMap.rbegin()->first>=numofSegments) {valid=false;motMap.clear();return;}
++    }
++    receivedBytes+=count;
++    motMap.emplace(index,std::vector<uint8_t>(bytes,bytes+count));
++    if(numofSegments<0 || receivedBytes!=bodySize || motMap.size()!=size_t(numofSegments)) return;
++    for(int i=0;i<numofSegments;++i) if(motMap.count(i)!=1) return;
++    handleComplete();
+ }
+-
+-int     motObject::get_headerSize       (void) {
+-        return headerSize;
++void motObject::handleComplete() {
++    delivered=true;
++    if(contentType!=2 || dirElement || !motdataHandler) {motMap.clear();return;}
++    std::vector<uint8_t> result; result.reserve(receivedBytes);
++    for(const auto& item:motMap) result.insert(result.end(),item.second.begin(),item.second.end());
++    motdataHandler(result.data(),result.size(),"broadcast-slide",contentsubType,ctx);
++    motMap.clear();
+ }
+-
+diff --git a/library/src/backend/data/pad-handler.cpp b/library/src/backend/data/pad-handler.cpp
+index 813a711..ab3f2eb 100644
+--- a/library/src/backend/data/pad-handler.cpp
++++ b/library/src/backend/data/pad-handler.cpp
+@@ -405,7 +405,8 @@ int32_t size    = (int)(data. size ()) <
+ 	}
+ 
+ 	if ((groupType != 3) && (groupType != 4))
+-	   return;		// do not know yet
++	   return;
++	if ((data[0]&0x50)!=0x50) return;		// do not know yet
+ 
+ //	extensionflag
+ 	bool	extensionFlag	= (data [0] & 0x80) != 0;
+@@ -414,6 +415,7 @@ int32_t size    = (int)(data. size ()) <
+ 	index			= extensionFlag ? 4 : 2;
+ 	bool	segmentFlag	=  (data [0] & 0x20) != 0;
+ 	if ((segmentFlag) != 0) {
++           if(index+2>size) return;
+ 	   lastFlag		= data [index] & 0x80;
+ 	   segmentNumber	= ((data [index] & 0x7F) << 8) | data [index + 1];
+ 	   index += 2;
+@@ -421,7 +423,9 @@ int32_t size    = (int)(data. size ()) <
+ 
+ //	if the user access flag is on there is a user accessfield
+ 	if ((data [0] & 0x10) != 0) {
+-	   int16_t lengthIndicator = data [index] & 0x0F;
++	   if(index+3>size) return;
++           int16_t lengthIndicator = data [index] & 0x0F;
++           if(lengthIndicator<2 || index+1+lengthIndicator>size) return;
+ 	   if ((data [index] & 0x10) != 0) { //transportid flag
+ 	      transportId = data [index + 1] << 8 |
+ 	                    data [index + 2];
+@@ -434,12 +438,15 @@ int32_t size    = (int)(data. size ()) <
+ 	   index += (lengthIndicator - 2);
+ 	}
+ 
++	if(index+2>size) return;
+ 	uint32_t segmentSize    = ((data [index + 0] & 0x1F) << 8) |
+ 	                            data [index + 1];
++if(segmentSize==0 || index+2+segmentSize>size-((data[0]&0x40)?2:0)) return;
+ //
+ //      handling MOT in the PAD, we only deal here with type 3/4
+ 	switch (groupType) {
+ 	   case 3:
++          if(segmentNumber!=0 || !lastFlag || segmentSize<7 || segmentSize>8192) return;
+ 	      if (currentSlide == nullptr) {
+ //	         fprintf (stderr, "creating %d\n", (uint32_t)transportId);
+ 	         currentSlide   = new motObject (motdata_Handler,
+@@ -451,7 +458,7 @@ int32_t size    = (int)(data. size ()) <
+ 	                                         ctx);
+ 	      }
+ 	     else {
+-	         if (currentSlide -> get_transportId () == transportId)
++	         if (currentSlide -> get_transportId () == transportId && currentSlide -> in_progress ())
+ 	            break;
+ //	         fprintf (stderr, "out goes %u, in comes %u\n",
+ //	                  currentSlide -> get_transportId (),
+@@ -469,7 +476,7 @@ int32_t size    = (int)(data. size ()) <
+ 	  case 4:
+ 	      if (currentSlide == nullptr)
+ 	         return;
+-	      if (currentSlide -> get_transportId () == transportId) {
++	      if (currentSlide -> get_transportId () == transportId && currentSlide -> in_progress ()) {
+ //               fprintf (stderr, "add segment %d of  %d\n",
+ //                                 segmentNumber, transportId);
+ 	         currentSlide -> addBodySegment (&data [index + 2],
+diff --git a/example-3/radio-metadata.h b/example-3/radio-metadata.h
+new file mode 100644
+index 0000000..1b88012
+--- /dev/null
++++ b/example-3/radio-metadata.h
+@@ -0,0 +1,119 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// Radio callback bridge, protocol R1. Nonblocking, bounded, no PCM/stderr parsing.
++#pragma once
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++#include <cstring>
++#include <cstdlib>
++#include <string>
++#include <atomic>
++#include <algorithm>
++#include <arpa/inet.h>
++#include <thread>
++#include <mutex>
++#include <condition_variable>
++#include <vector>
++#include <chrono>
++#include <poll.h>
++#include <cerrno>
++namespace radio_metadata {
++inline int endpoint() {
++    static int fd = []() {
++        const char* path = std::getenv("RADIO_METADATA_SOCKET");
++        if (!path || std::strlen(path) >= sizeof(sockaddr_un::sun_path)) return -1;
++        int socket_fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
++        if (socket_fd < 0) return -1;
++        sockaddr_un address{}; address.sun_family = AF_UNIX;
++        std::strcpy(address.sun_path, path);
++        if (connect(socket_fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
++            close(socket_fd); return -1;
++        }
++        return socket_fd;
++    }();
++    return fd;
++}
++inline bool enabled() { return std::getenv("RADIO_METADATA_SOCKET") != nullptr; }
++inline std::string quote(const std::string& input) {
++    std::string result = "\"";
++    for (unsigned char c : input.substr(0, 2048)) {
++        if (c == '\"' || c == '\\') { result += '\\'; result += c; }
++        else if (c == '\n') result += "\\n";
++        else if (c == '\r') result += "\\r";
++        else if (c == '\t') result += "\\t";
++        else if (c >= 32) result += c;
++    }
++    return result + "\"";
++}
++inline void json(const std::string& value) {
++    if (value.size() > 4096) return;
++    int fd = endpoint(); if (fd < 0) return;
++    const std::string packet = "R1J" + value;
++    send(fd, packet.data(), packet.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
++}
++inline void label(const char* text) {
++    if (!text) return;
++    const size_t length = strnlen(text, 2049);
++    if (length > 2048) return;
++    json("{\"raw_text\":" + quote(std::string(text,length)) + "}");
++}
++class ImageSender {
++    std::mutex mutex;
++    std::condition_variable changed;
++    std::vector<uint8_t> pending;
++    std::atomic<bool> stopped{false};
++    bool sending=false;
++    std::thread worker;
++    void run() {
++        uint32_t sequence=0;
++        while(!stopped.load()) {
++            std::vector<uint8_t> bytes;
++            {
++                std::unique_lock<std::mutex> lock(mutex);
++                changed.wait(lock,[this]{return stopped.load() || !pending.empty();});
++                if(stopped.load()) return;
++                bytes.swap(pending);sending=true;
++            }
++            int fd=endpoint();
++            const uint32_t id=++sequence;
++            const uint16_t chunks=(bytes.size()+3071)/3072;
++            auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(2);
++            for(uint16_t index=0;fd>=0 && index<chunks && !stopped.load();++index) {
++                char packet[3087];std::memcpy(packet,"R1I",3);
++                uint32_t value=htonl(id);std::memcpy(packet+3,&value,4);
++                uint16_t short_value=htons(index);std::memcpy(packet+7,&short_value,2);
++                short_value=htons(chunks);std::memcpy(packet+9,&short_value,2);
++                value=htonl(bytes.size());std::memcpy(packet+11,&value,4);
++                size_t count=std::min(size_t(3072),bytes.size()-index*3072);
++                std::memcpy(packet+15,bytes.data()+index*3072,count);
++                while(send(fd,packet,15+count,MSG_DONTWAIT|MSG_NOSIGNAL)<0) {
++                    if(stopped.load() || std::chrono::steady_clock::now()>=deadline || (errno!=EAGAIN && errno!=EWOULDBLOCK)) {fd=-1;break;}
++                    pollfd waiter{fd,POLLOUT,0};poll(&waiter,1,10);
++                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
++                }
++            }
++            {std::lock_guard<std::mutex> lock(mutex);sending=false;changed.notify_all();}
++        }
++    }
++public:
++    ImageSender():worker([this]{run();}) {}
++    ~ImageSender() {
++        {std::lock_guard<std::mutex> lock(mutex);stopped.store(true);}
++        changed.notify_all();worker.join();
++    }
++    void offer(const uint8_t* bytes,int length) {
++        std::unique_lock<std::mutex> lock(mutex,std::try_to_lock);
++        if(!lock.owns_lock()) return;
++        pending.assign(bytes,bytes+length);changed.notify_all();
++    }
++    bool flush(unsigned milliseconds) {
++        std::unique_lock<std::mutex> lock(mutex);
++        return changed.wait_for(lock,std::chrono::milliseconds(milliseconds),[this]{return pending.empty() && !sending;});
++    }
++};
++inline ImageSender& images() {static ImageSender sender;return sender;}
++inline void image(const uint8_t* bytes,int length) {
++    if(!enabled() || !bytes || length<=0 || length>524288) return;
++    try {images().offer(bytes,length);} catch(...) {} // Metadata never aborts audio.
++}
++}
