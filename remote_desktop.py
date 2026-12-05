@@ -1,4 +1,4 @@
-"""On-demand independent TigerVNC desktop. Loopback only, use an SSH tunnel."""
+"""On-demand independent TigerVNC desktop with direct network access."""
 import argparse
 import os
 from pathlib import Path
@@ -18,7 +18,7 @@ def main():
     if os.geteuid()==0:raise SystemExit('Run as your normal user, without sudo.')
     if args.action=='stop':return subprocess.run(['systemctl','--user','stop',UNIT]).returncode
     if subprocess.run(['systemctl','--user','is-active','--quiet',UNIT]).returncode==0:
-        print('Remote desktop already running on localhost:5902.');return 0
+        print('Remote desktop already running on port 5902. Connect VNC to radio::5902.');return 0
     for tool in ('tigervncserver','tigervncpasswd','openbox','chromium'):
         if not shutil.which(tool):raise SystemExit('Missing '+tool+'. Install tigervnc-standalone-server tigervnc-tools first.')
     import socket
@@ -43,7 +43,7 @@ def main():
         try:
             with socket.create_connection(('127.0.0.1',5902),timeout=.2) as sock:
                 if sock.recv(12).startswith(b'RFB '):
-                    print('Remote desktop listening on localhost:5902 at 1680x1050.\nFrom your laptop: ssh -N -L 5902:localhost:5902 dverkauf@radio\nConnect VNC to localhost:5902. The touchscreen is separate.');return 0
+                    print('Remote desktop listening on port 5902 at 1680x1050.\nConnect VNC directly to radio::5902, or use the Pi IP address with port 5902.\nThe touchscreen is separate.');return 0
         except OSError:pass
         time.sleep(.25)
     raise SystemExit('VNC not ready. Inspect: journalctl --user -u '+UNIT)
