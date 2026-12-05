@@ -1,1 +1,4 @@
 deployment/sources/radio-dab-r1.patch -whitespace
+deployment/desktop-fallback/etc/** -whitespace
+deployment/desktop-fallback/usr/** -whitespace
+deployment/desktop-fallback/licenses/** -whitespace
