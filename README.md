@@ -117,3 +117,20 @@ scanning, touch-keyboard password entry, saved-profile reuse and connection stat
 ## Appliance boot and remote desktop
 
 See [APPLIANCE-DESKTOP.md](APPLIANCE-DESKTOP.md) for touchscreen-only boot, an independent 1680×1050 VNC desktop, SSH recovery, and the logo-menu terminal.
+
+
+## Installation on a replacement SD card
+
+Start with Raspberry Pi OS Lite 64-bit Trixie, configured through
+Raspberry Pi Imager with your normal user, network and SSH access.
+Clone this repository and follow [INSTALL-RADIO.md](INSTALL-RADIO.md)
+to check dependencies, run the installer and reboot.
+
+The installer configures the radio software, touchscreen startup, audio,
+Wi-Fi permissions, LED support and independent VNC desktop.
+
+Presets and LED preferences in `~/.radio` must be restored separately.
+Bluetooth pairing and the VNC password require separate setup.
+
+The installer has passed unit tests and a package simulation.
+A complete fresh-card installation has not yet been verified.
