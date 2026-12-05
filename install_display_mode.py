@@ -17,6 +17,10 @@ def main():
     if dest.is_symlink():raise SystemExit('Unexpected installed selector symlink.')
     units=Path('/etc/systemd/system')
     files={
+      units/'la-calma-radio.service.d/50-plymouth.conf':'''[Service]
+ExecStartPre=+/bin/sh -c 'if /usr/bin/plymouth --ping; then /usr/bin/plymouth quit && /usr/bin/plymouth --wait; fi'
+TimeoutStartSec=30
+''',
       units/'la-calma-display-mode.service':'''[Unit]
 Description=Select physical radio display mode
 After=systemd-udev-trigger.service
