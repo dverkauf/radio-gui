@@ -81,7 +81,8 @@ class PowerBridge(QObject):
         self._message = 'Stopping playback and releasing the receiver…'
         self._stop_by = time.monotonic() + 20
         if self._light is not None:
-            self._light.off()
+            suspend = getattr(self._light, 'suspend', self._light.off)
+            suspend()
         self._playback.stop()  # Also cancels any queued station switch.
         self.changed.emit()
         self._poll.start()

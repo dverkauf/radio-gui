@@ -89,7 +89,8 @@ def main() -> int:
             engine.rootContext().setContextProperty('terminalBridge', terminal)
             app.aboutToQuit.connect(terminal.shutdown)
             from led_bridge import LedBridge
-            light = LedBridge(app, enabled=app.platformName() != "offscreen")
+            light = LedBridge(app, enabled=app.platformName() != "offscreen",
+                              settings_path=args.config_dir.resolve() / "led-settings.json")
             engine.rootContext().setContextProperty("ledBridge", light)
             app.aboutToQuit.connect(light.shutdown)
             from power_bridge import PowerBridge
